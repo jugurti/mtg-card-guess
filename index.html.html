@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MTGカード名当てクイズ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#17181d;--panel:#22242c;--line:#33363f;--ink:#f1ece2;--mute:#a9a49a;--acc:#e5533d;--ok:#4fb07a;--chip:#2c2f38}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 16px;background:var(--chip);font-weight:700}
+button:hover{filter:brightness(1.15)}button:disabled{opacity:.45;cursor:default;filter:none}
+button.pri{background:var(--acc);color:#fff}
+:focus-visible{outline:3px solid #f6c25b;outline-offset:2px}
+input,select,textarea{background:#15161b;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 12px;font-size:16px;width:100%}
+label{font-size:14px;color:var(--mute)}
+h1{font-size:clamp(26px,5vw,40px);line-height:1.1;margin:0;font-weight:900}
+h2{font-size:18px;margin:0 0 10px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:20px 16px 8px;max-width:1180px;margin:auto;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:end;justify-content:space-between}
+header p{margin:4px 0 0;color:var(--mute);font-size:14px}
+#stats{display:flex;gap:16px;font-size:14px;color:var(--mute)}
+#stats b{display:block;font-size:24px;color:var(--ink);line-height:1.1}
+main{max-width:1180px;margin:auto;padding:8px 16px 40px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,430px) minmax(0,1fr)}}
+.panel{background:var(--panel);border-radius:16px;padding:16px}
+#stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px}
+#cv{width:100%;max-width:430px;height:auto;border-radius:18px;background:#0e0f12;aspect-ratio:672/936;display:block}
+#status{min-height:24px;font-size:14px;color:var(--mute);text-align:center}
+#src{font-size:13px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row>*{flex:1 1 auto}
+#hints{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
+#hints button{text-align:left;font-size:14px;line-height:1.3;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+#hints button.on{background:#3a2f2a;color:#f4c9a8}
+#hints button small{color:var(--mute);font-weight:400}
+#log{display:grid;gap:8px;margin-top:12px}
+.hint{background:#15161b;border-radius:10px;padding:10px 12px;font-size:15px}
+.hint b{display:block;font-size:12px;color:var(--acc);margin-bottom:2px}
+.hint pre{margin:0;white-space:pre-wrap;font:inherit}
+.sym{height:1.15em;vertical-align:-.2em;margin:0 1px}
+#result{display:none;border-radius:12px;padding:12px 14px;font-weight:700}
+#result.ok{display:block;background:#1f3b2c;color:#bff0d2}
+#result.ng{display:block;background:#3d2222;color:#ffd1c9}
+#result a{color:inherit}
+#wrong{font-size:14px;color:#ff9f8f;min-height:0}
+details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.opt{display:grid;gap:10px;margin-top:8px}
+.opt[hidden]{display:none}
+.chk{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px}
+.chk input{width:22px;min-height:22px;height:22px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button{flex:1 1 auto;font-size:14px}
+.tabs button.on{background:var(--ink);color:var(--bg)}
+#hist{display:grid;gap:4px;font-size:14px;color:var(--mute);margin:0;padding:0;list-style:none}
+#hist li span{color:var(--ink)}
+.note{font-size:13px;color:var(--mute)}
+</style>
+
+<header>
+  <div>
+    <h1>カード名当てクイズ</h1>
+    <p>伏せられたカードから名前を当てます。ヒントを開くほど得点が下がります。</p>
+  </div>
+  <div id="stats"><div><b id="sQ">0</b>出題</div><div><b id="sOk">0</b>正解</div><div><b id="sPt">0</b>合計点</div></div>
+</header>
+
+<main>
+  <section id="stage">
+    <canvas id="cv" width="672" height="936" aria-label="伏せられたカード画像"></canvas>
+    <div id="status">「出題する」を押してください</div>
+    <div class="row" style="width:100%;max-width:430px">
+      <button id="bNew" class="pri">出題する</button>
+      <button id="bSave">画像を保存</button>
+    </div>
+    <div id="src"></div>
+  </section>
+
+  <section style="display:grid;gap:16px;align-content:start">
+    <div class="panel">
+      <h2>回答</h2>
+      <form id="fGuess" class="row" autocomplete="off">
+        <input id="guess" list="ac" placeholder="カード名（英語・日本語どちらでも）" aria-label="カード名">
+        <datalist id="ac"></datalist>
+        <button class="pri" id="bAns" style="flex:0 0 auto">回答</button>
+      </form>
+      <div id="wrong"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="bNext">次のヒント</button>
+        <button id="bGive">ギブアップ</button>
+      </div>
+      <div id="result" style="margin-top:12px"></div>
+    </div>
+
+    <div class="panel">
+      <h2>ヒント <small id="score" style="color:var(--mute);font-weight:400"></small></h2>
+      <div class="note">好きな順に開けます。開いたヒントは下に表示され、画像にも反映されます。</div>
+      <div id="hints"></div>
+      <div id="log"></div>
+    </div>
+
+    <div class="panel">
+      <details id="cfgBox" open>
+        <summary>出題範囲の設定</summary>
+        <div class="tabs" id="srcTabs" role="tablist">
+          <button data-s="rank">フォーマット採用ランキング</button>
+          <button data-s="set">エキスパンション</button>
+          <button data-s="query">Scryfall検索</button>
+          <button data-s="custom">カスタムリスト</button>
+        </div>
+
+        <div class="opt" data-o="rank">
+          <label>フォーマット<select id="rFmt"></select></label>
+          <div class="row">
+            <label class="chk"><input type="checkbox" id="rSpell" checked>スペル</label>
+            <label class="chk"><input type="checkbox" id="rLand">土地</label>
+            <label class="chk"><input type="checkbox" id="rWeight">採用枚数で重み付け</label>
+          </div>
+          <div class="note" id="rNote"></div>
+        </div>
+
+        <div class="opt" data-o="set">
+          <label>エキスパンション<select id="sSet"><option value="">読み込み中…</option></select></label>
+          <div class="row">
+            <label class="chk"><input type="checkbox" id="sR" checked>レア</label>
+            <label class="chk"><input type="checkbox" id="sM" checked>神話レア</label>
+          </div>
+          <div class="note">ブースターに入る通常版から選びます（ショーケース・ボーダーレス等は除外）。</div>
+        </div>
+
+        <div class="opt" data-o="query">
+          <label>Scryfallの検索式<input id="qText" placeholder="例: t:legendary t:creature f:commander"></label>
+          <div class="note">検索式に合うカードからランダムに出題します。基本土地は除外されます。</div>
+        </div>
+
+        <div class="opt" data-o="custom">
+          <label>カード名（英語・1行に1枚）<textarea id="cList" rows="6" placeholder="Lightning Bolt&#10;Counterspell"></textarea></label>
+          <div class="note">ランキングに無いフォーマット（パウパー、ヴィンテージ等）を手で入れるときに使えます。</div>
+        </div>
+      </details>
+    </div>
+
+    <div class="panel">
+      <h2>これまでの出題</h2>
+      <ul id="hist"><li>まだありません</li></ul>
+    </div>
+  </section>
+</main>
+
+<script>
+{
+/* ===== 晴れる屋 採用枚数ランキング（集計期間 2026/12/06〜、2026/12/20 取得） ===== */
+const RANK_PERIOD = '2026/12/06〜（2026/12/20時点）';
+const RANK = {
+  standard:{label:'スタンダード',url:'https://www.hareruyamtg.com/ja/deck/1/usage_ranking/',
+    spells:[["Duress",194],["Requiting Hex",176],["Strategic Betrayal",163],["Llanowar Elves",157],["Spell Snare",141],["Bitter Triumph",134],["Flashfreeze",114],["Stock Up",111],["The Theorist, Jace Beleren",110],["Deceit",109],["Superior Spider-Man",108],["Jeskai Revelation",107],["Tablet of Discovery",104],["Fire Magic",95],["Day of Judgment",92],["Inevitable Defeat",90],["Erode",88],["Seasoned Cryomancer",84]],
+    lands:[["Gloomlake Verge",187],["Starting Town",181],["Watery Grave",179],["Steam Vents",159],["Multiversal Passage",157],["Great Hall of the Biblioplex",112],["Sacred Foundry",98],["Shipwreck Marsh",97],["Stomping Ground",89],["Hallowed Fountain",87],["Restless Reef",87],["Riverpyre Verge",84],["Temple Garden",71],["Fabled Passage",70],["Spirebluff Canal",66],["Cavern of Souls",64],["Godless Shrine",58],["Sunbillow Verge",57]]},
+  pioneer:{label:'パイオニア',url:'https://www.hareruyamtg.com/ja/deck/20/usage_ranking/',
+    spells:[["Thoughtseize",147],["Fatal Push",138],["Duress",64],["Unholy Annex // Ritual Chamber",54],["Ashiok, Dream Render",54],["Bitter Triumph",51],["Sheoldred, the Apocalypse",49],["Unlicensed Hearse",48],["Abrupt Decay",46],["Graveyard Trespasser",45],["Salt Vampire",44],["Gran-Gran",40],["Divide by Zero",35],["Fable of the Mirror-Breaker",35],["Deadly Dispute",33],["Professor Dellian Fel",32],["Go Blank",30],["The Sackville-Bagginses",29]],
+    lands:[["Mutavault",66],["Blooming Marsh",62],["Blackcleave Cliffs",59],["Overgrown Tomb",54],["Steam Vents",52],["Spirebluff Canal",46],["Concealed Courtyard",40],["Riverglide Pathway",39],["Starting Town",38],["Blood Crypt",37],["Hallowed Fountain",35],["Takenuma, Abandoned Mire",33],["Watery Grave",32],["Godless Shrine",31],["Llanowar Wastes",30],["Otawara, Soaring City",28],["Blightstep Pathway",25],["Great Hall of the Biblioplex",25]]},
+  modern:{label:'モダン',url:'https://www.hareruyamtg.com/ja/deck/2/usage_ranking/',
+    spells:[["Consign to Memory",367],["Thoughtseize",285],["Mishra's Bauble",252],["Lightning Bolt",236],["Mystical Dispute",166],["Solitude",162],["Quantum Riddler",162],["Fatal Push",158],["Wrath of the Skies",151],["Obsidian Charmaw",143],["Psychic Frog",143],["Ragavan, Nimble Pilferer",126],["Tormod's Crypt",120],["Force of Negation",113],["Dark Matter Manipulator",108],["Prismatic Ending",103],["Nethergoyf",101],["Engineered Explosives",101]],
+    lands:[["Polluted Delta",215],["Flooded Strand",201],["Bloodstained Mire",170],["Marsh Flats",170],["Arid Mesa",169],["Urza's Saga",143],["Wooded Foothills",140],["Scalding Tarn",136],["Steam Vents",108],["Fiery Islet",90],["Blood Crypt",89],["Spirebluff Canal",87],["Verdant Catacombs",86],["Sacred Foundry",79],["Ugin's Labyrinth",67],["Windswept Heath",65],["Misty Rainforest",64],["Watery Grave",62]]},
+  legacy:{label:'レガシー',url:'https://www.hareruyamtg.com/ja/deck/3/usage_ranking/',
+    spells:[["Force of Will",680],["Brainstorm",628],["Lotus Petal",427],["Ponder",396],["Consign to Memory",383],["Daze",321],["Thoughtseize",317],["Fatal Push",307],["Disruptor Flute",281],["Swords to Plowshares",279],["Force of Negation",256],["Leyline of the Void",253],["Moonshadow",252],["Orcish Bowmasters",239],["Dark Matter Manipulator",228],["Dauthi Voidwalker",219],["Hogaak, Arisen Necropolis",195],["Stitcher's Supplier",162]],
+    lands:[["Wasteland",588],["Ancient Tomb",352],["Misty Rainforest",312],["Underground Sea",310],["Polluted Delta",294],["Verdant Catacombs",246],["Flooded Strand",244],["Urza's Saga",241],["Karakas",232],["Scalding Tarn",163],["Volcanic Island",138],["Planar Nexus",116],["Urza's Tower",116],["Undercity Sewers",100],["City of Traitors",96],["Boseiju, Who Endures",87],["Tundra",87],["Arid Mesa",85]]}
+};
+
+/* ===== 伏せる領域（2015年以降の通常枠、672×936基準の比率） ===== */
+const REG = {
+  name:  {x:.055,y:.042,w:.89, h:.064,label:'カード名'},
+  art:   {x:.07, y:.106,w:.86, h:.452,label:'イラスト'},
+  type:  {x:.055,y:.560,w:.80, h:.060,label:'タイプ'},
+  set:   {x:.855,y:.560,w:.09, h:.060,label:''},
+  text:  {x:.03, y:.622,w:.915,h:.305,label:'ルール文章'},
+  pt:    {x:.78, y:.866,w:.18, h:.084,label:''},
+  foot:  {x:.04, y:.928,w:.92, h:.062,label:''}
+};
+
+/* ===== ヒント定義 ===== */
+const HINTS = [
+  {id:'color', label:'色'},
+  {id:'type',  label:'タイプ',  reg:'type'},
+  {id:'mv',    label:'マナ総量'},
+  {id:'art1',  label:'イラスト（モザイク）'},
+  {id:'pt',    label:'P/T・忠誠度', reg:'pt'},
+  {id:'mana',  label:'マナ・コスト'},
+  {id:'set',   label:'エキスパンション・レアリティ', reg:'set'},
+  {id:'text',  label:'ルール文章（名前は伏字）'},
+  {id:'art2',  label:'イラスト（鮮明）'},
+  {id:'artist',label:'イラストレーター', reg:'foot'},
+  {id:'initial',label:'頭文字と文字数'}
+];
+
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLOR_JA = {W:'白',U:'青',B:'黒',R:'赤',G:'緑',C:'無色'};
+const RARITY_JA = {common:'コモン',uncommon:'アンコモン',rare:'レア',mythic:'神話レア',special:'特別',bonus:'ボーナス'};
+
+let cfg = {src:'rank', fmt:'standard', spell:true, land:false, weight:false, set:'', r:true, m:true, q:'', list:''};
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('mtgGuessCfg') || '{}')); } catch(e) {}
+const saveCfg = () => { try { localStorage.setItem('mtgGuessCfg', JSON.stringify(cfg)); } catch(e) {} };
+
+let stats = {q:0, ok:0, pt:0, hist:[]};
+let game = null;   // 現在の出題
+let img = null, tainted = false;
+
+/* ===== Scryfall 通信（リクエスト間隔 120ms） ===== */
+let lastReq = 0;
+async function sf(path){
+  const wait = Math.max(0, lastReq + 120 - Date.now());
+  if (wait) await new Promise(r => setTimeout(r, wait));
+  lastReq = Date.now();
+  const res = await fetch('https://api.scryfall.com' + path, {headers:{Accept:'application/json'}});
+  const j = await res.json().catch(() => null);
+  if (!res.ok) { const e = new Error(j?.details || ('HTTP ' + res.status)); e.status = res.status; throw e; }
+  return j;
+}
+const enc = encodeURIComponent;
+const CLEAN = '-is:showcase -border:borderless -is:extendedart -is:fullart -is:promo game:paper';
+
+async function findPrint(name){
+  const n = name.includes('//') ? name : name.replace(/\s*\/\s*/, ' // ');
+  const tries = [
+    `/cards/search?unique=prints&order=released&dir=desc&q=${enc(`!"${n}" frame:2015 ${CLEAN} lang:en`)}`,
+    `/cards/search?unique=prints&order=released&dir=desc&q=${enc(`!"${n}" game:paper lang:en`)}`
+  ];
+  for (const p of tries) {
+    try { const r = await sf(p); if (r.data?.length) return r.data[0]; } catch(e) { if (e.status !== 404) throw e; }
+  }
+  return await sf('/cards/named?fuzzy=' + enc(n.split(' // ')[0]));
+}
+
+async function fetchJa(card){
+  try {
+    const r = await sf(`/cards/search?unique=prints&order=released&dir=desc&q=${enc(`oracleid:${card.oracle_id} lang:ja`)}`);
+    const c = r.data?.find(x => x.printed_name || x.card_faces?.[0]?.printed_name);
+    if (!c) return null;
+    const f = c.card_faces?.[0];
+    return {
+      name: c.printed_name || c.card_faces.map(x => x.printed_name).filter(Boolean).join(' // '),
+      faces: (c.card_faces || []).map(x => x.printed_name).filter(Boolean),
+      type: f?.printed_type_line || c.printed_type_line || '',
+      text: f?.printed_text || c.printed_text || ''
+    };
+  } catch(e) { return null; }
+}
+
+/* ===== 出題カードの選定 ===== */
+function rankPool(){
+  const fmts = cfg.fmt === 'all' ? Object.keys(RANK) : [cfg.fmt];
+  const m = new Map();
+  for (const f of fmts) {
+    const parts = [];
+    if (cfg.spell) parts.push(['spells','スペル']);
+    if (cfg.land) parts.push(['lands','土地']);
+    for (const [k, kl] of parts) RANK[f][k].forEach(([n, c], i) => {
+      const o = m.get(n) || {name:n, count:0, tags:[]};
+      o.count += c; o.tags.push(`${RANK[f].label}${kl}${i+1}位・${c}枚`);
+      m.set(n, o);
+    });
+  }
+  return [...m.values()];
+}
+function pickWeighted(pool, weighted, avoid){
+  let p = pool.filter(x => !avoid.has(x.name));
+  if (!p.length) p = pool;
+  if (!weighted) return p[Math.floor(Math.random() * p.length)];
+  let t = p.reduce((s, x) => s + x.count, 0) * Math.random();
+  for (const x of p) { t -= x.count; if (t <= 0) return x; }
+  return p[p.length - 1];
+}
+
+async function pickCard(){
+  const recent = new Set(stats.hist.slice(0, 8).map(h => h.pickName));
+  if (cfg.src === 'rank') {
+    const pool = rankPool();
+    if (!pool.length) throw new Error('スペルか土地のどちらかを選んでください');
+    const p = pickWeighted(pool, cfg.weight, recent);
+    return {card: await findPrint(p.name), pickName:p.name, srcText:`晴れる屋 採用枚数ランキング（${p.tags.join(' / ')}）`};
+  }
+  if (cfg.src === 'custom') {
+    const pool = cfg.list.split(/\n/).map(s => s.trim()).filter(Boolean).map(n => ({name:n, count:1}));
+    if (!pool.length) throw new Error('カード名を1枚以上入力してください');
+    const p = pickWeighted(pool, false, recent);
+    return {card: await findPrint(p.name), pickName:p.name, srcText:'カスタムリスト'};
+  }
+  if (cfg.src === 'set') {
+    if (!cfg.set) throw new Error('エキスパンションを選んでください');
+    const rr = [cfg.r && 'rarity:r', cfg.m && 'rarity:m'].filter(Boolean);
+    if (!rr.length) throw new Error('レアか神話レアを選んでください');
+    const q = `set:${cfg.set} (${rr.join(' OR ')}) ${CLEAN} -t:basic`;
+    let card;
+    try { card = await sf('/cards/random?q=' + enc(q + ' is:booster')); }
+    catch(e) { if (e.status !== 404) throw e; card = await sf('/cards/random?q=' + enc(q)); }
+    return {card, pickName:card.name, srcText:`エキスパンション: ${card.set_name}（${rr.map(r => r === 'rarity:r' ? 'レア' : '神話レア').join('・')}）`};
+  }
+  if (!cfg.q.trim()) throw new Error('検索式を入力してください');
+  const card = await sf('/cards/random?q=' + enc(`(${cfg.q}) game:paper -t:basic`));
+  return {card, pickName:card.name, srcText:`Scryfall検索: ${cfg.q}`};
+}
+
+/* ===== カード情報の整理 ===== */
+const CARD_MODE_LAYOUTS = ['normal','transform','modal_dfc','adventure','mutate','prototype','leveler'];
+function buildModel(card, ja){
+  const f = card.card_faces?.[0] || {};
+  const g = k => card[k] ?? f[k];
+  const imgs = card.image_uris || f.image_uris || {};
+  const type = g('type_line') || '';
+  const fx = card.frame_effects || [];
+  const cardMode = card.frame === '2015' && !card.full_art && card.border_color !== 'borderless'
+    && CARD_MODE_LAYOUTS.includes(card.layout) && !/Saga|Class|Case|Battle/.test(type)
+    && !fx.some(x => ['showcase','extendedart','inverted','etched'].includes(x)) && imgs.large;
+  const faces = (card.card_faces || []).map(x => x.name);
+  return {
+    card, ja, mode: cardMode ? 'card' : 'art',
+    name: card.name, faces,
+    imgCard: imgs.large || imgs.normal, imgArt: imgs.art_crop,
+    mana: g('mana_cost') || '', cmc: card.cmc ?? f.cmc ?? 0,
+    colors: card.colors ?? f.colors ?? [], produced: card.produced_mana || [],
+    type, text: g('oracle_text') || '',
+    power: g('power'), tough: g('toughness'), loyalty: g('loyalty'), defense: g('defense'),
+    rarity: card.rarity, setName: card.set_name, setCode: (card.set || '').toUpperCase(),
+    artist: card.artist || f.artist || '', uri: card.scryfall_uri
+  };
+}
+
+/* 名前の伏字化 */
+function nameParts(m){
+  const s = new Set();
+  const add = n => { if (!n) return; s.add(n); };
+  add(m.name); m.faces.forEach(add);
+  [m.name, ...m.faces].forEach(n => n.split(/,\s*/).forEach(p => p.length >= 3 && p !== n && s.add(p)));
+  if (m.ja) {
+    add(m.ja.name); m.ja.faces.forEach(add);
+    [m.ja.name, ...m.ja.faces].forEach(n => n && n.split(/[、,]/).forEach(p => p.trim().length >= 2 && s.add(p.trim())));
+  }
+  return [...s].filter(Boolean).sort((a, b) => b.length - a.length);
+}
+function redact(text, m){
+  let t = text;
+  for (const n of nameParts(m)) t = t.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '〇〇');
+  return t;
+}
+
+const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s・·,，、。．.'’‘"“”\-‐–—:：!！?？\/／()（）=＝_]/g, '');
+
+function manaHTML(cost){
+  if (!cost) return 'なし';
+  return cost.replace(/\{([^}]+)\}/g, (_, s) => {
+    const f = s.replace(/\//g, '');
+    return `<img class="sym" src="https://svgs.scryfall.io/card-symbols/${enc(f)}.svg" alt="{${esc(s)}}">`;
+  }).replace(/ \/\/ /g, ' ／ ');
+}
+
+function hintAvailable(id, m){
+  if (id === 'pt') return m.power != null || m.loyalty != null || m.defense != null;
+  if (id === 'mana') return !/Land/.test(m.type) || !!m.mana;
+  return true;
+}
+
+function hintBody(id, m){
+  switch (id) {
+    case 'color':
+      if (/Land/.test(m.type) && !m.colors.length)
+        return '土地（無色）。生み出せるマナ: ' + (m.produced.length ? m.produced.map(c => COLOR_JA[c] || c).join('・') : 'なし');
+      return m.colors.length ? m.colors.map(c => COLOR_JA[c]).join('・') : '無色';
+    case 'type': return esc(m.type) + (m.ja?.type ? `<br>${esc(m.ja.type)}` : '');
+    case 'mv': return String(m.cmc);
+    case 'art1': return 'イラストをモザイクで表示しました';
+    case 'art2': return 'イラストを表示しました';
+    case 'pt':
+      if (m.loyalty != null) return '初期忠誠度 ' + esc(m.loyalty);
+      if (m.defense != null) return '守備値 ' + esc(m.defense);
+      return `${esc(m.power)}/${esc(m.tough)}`;
+    case 'mana': return manaHTML(m.mana);
+    case 'set': return `${esc(m.setName)}（${esc(m.setCode)}）・${RARITY_JA[m.rarity] || esc(m.rarity)}`;
+    case 'text': {
+      const body = (m.ja?.text ? redact(m.ja.text, m) + '\n\n' : '') + redact(m.text, m);
+      return `<pre>${esc(body || '（ルール文章なし）')}</pre>`;
+    }
+    case 'artist': return esc(m.artist || '不明');
+    case 'initial': {
+      const en = m.faces[0] || m.name;
+      let s = `英語名: ${esc(en[0])}${'＿'.repeat(Math.max(0, en.replace(/\s/g, '').length - 1))}（空白除き${en.replace(/\s/g, '').length}文字）`;
+      const jn = m.ja?.faces[0] || m.ja?.name;
+      if (jn) s += `<br>日本語名: ${esc(jn[0])}${'＿'.repeat(Math.max(0, [...jn].length - 1))}（${[...jn].length}文字）`;
+      return s;
+    }
+  }
+  return '';
+}
+
+/* ===== 画像の加工（canvas） ===== */
+function loadImg(url){
+  return new Promise((res, rej) => {
+    const a = new Image(); a.crossOrigin = 'anonymous';
+    a.onload = () => { tainted = false; res(a); };
+    a.onerror = () => {
+      const b = new Image();
+      b.onload = () => { tainted = true; res(b); };
+      b.onerror = () => rej(new Error('画像を読み込めませんでした'));
+      b.src = url;
+    };
+    a.src = url;
+  });
+}
+
+function rr(x, y, w, h, r){ ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+function drawMask(x, y, w, h, label){
+  ctx.save();
+  rr(x, y, w, h, Math.min(14, h / 3));
+  ctx.fillStyle = '#23252d'; ctx.fill();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 10;
+  for (let i = -h; i < w; i += 26) { ctx.beginPath(); ctx.moveTo(x + i, y + h); ctx.lineTo(x + i + h, y); ctx.stroke(); }
+  ctx.restore();
+  ctx.save();
+  rr(x + 1, y + 1, w - 2, h - 2, Math.min(14, h / 3));
+  ctx.strokeStyle = 'rgba(241,236,226,.18)'; ctx.lineWidth = 2; ctx.stroke();
+  if (label) {
+    ctx.fillStyle = 'rgba(241,236,226,.55)';
+    ctx.font = `700 ${Math.min(30, h * .45)}px "Zen Kaku Gothic New",sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('？ ' + label, x + w / 2, y + h / 2);
+  }
+  ctx.restore();
+}
+function drawPixel(src, sx, sy, sw, sh, dx, dy, dw, dh, cols){
+  const rows = Math.max(1, Math.round(cols * dh / dw));
+  const t = document.createElement('canvas'); t.width = cols; t.height = rows;
+  const c = t.getContext('2d'); c.imageSmoothingEnabled = true;
+  c.drawImage(src, sx, sy, sw, sh, 0, 0, cols, rows);
+  ctx.save(); ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(t, 0, 0, cols, rows, dx, dy, dw, dh);
+  ctx.restore();
+}
+
+function drawBlank(msg){
+  ctx.fillStyle = '#0e0f12'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = '#5d5a55'; ctx.font = '700 28px "Zen Kaku Gothic New",sans-serif';
+  ctx.textAlign = 'center'; ctx.fillText(msg, cv.width / 2, cv.height / 2);
+}
+
+function render(){
+  if (!game || !img) return;
+  const W = cv.width, H = cv.height, open = game.open, done = game.done;
+  ctx.clearRect(0, 0, W, H);
+  if (game.m.mode === 'card') {
+    ctx.drawImage(img, 0, 0, W, H);
+    if (done) return;
+    const R = k => { const r = REG[k]; return [r.x * W, r.y * H, r.w * W, r.h * H]; };
+    // 伏せ
+    for (const k of Object.keys(REG)) {
+      if (k === 'art') continue;
+      if (k === 'pt' && !hintAvailable('pt', game.m)) continue;
+      const [x, y, w, h] = R(k); drawMask(x, y, w, h, REG[k].label);
+    }
+    // 開いた領域を上から描き直す（重なりは開いた方が優先）
+    for (const h of HINTS) if (h.reg && open.has(h.id) && h.reg !== 'art') {
+      const [x, y, w, hh] = R(h.reg);
+      const sx = x / W * img.naturalWidth, sy = y / H * img.naturalHeight, sw = w / W * img.naturalWidth, sh = hh / H * img.naturalHeight;
+      ctx.drawImage(img, sx, sy, sw, sh, x, y, w, hh);
+    }
+    const [ax, ay, aw, ah] = R('art');
+    const asx = REG.art.x * img.naturalWidth, asy = REG.art.y * img.naturalHeight, asw = REG.art.w * img.naturalWidth, ash = REG.art.h * img.naturalHeight;
+    if (open.has('art2')) ctx.drawImage(img, asx, asy, asw, ash, ax, ay, aw, ah);
+    else if (open.has('art1')) drawPixel(img, asx, asy, asw, ash, ax, ay, aw, ah, 9);
+    else drawMask(ax, ay, aw, ah, REG.art.label);
+  } else {
+    // イラストのみ表示モード（特殊な枠・古い枠のカード）
+    ctx.fillStyle = '#121317'; ctx.fillRect(0, 0, W, H);
+    if (done && game.full) { ctx.drawImage(game.full, 0, 0, W, H); return; }
+    const pad = 40, aw = W - pad * 2, ah = aw * img.naturalHeight / img.naturalWidth, ay = 150;
+    ctx.fillStyle = 'rgba(241,236,226,.6)'; ctx.font = '700 30px "Zen Kaku Gothic New",sans-serif';
+    ctx.textAlign = 'center'; ctx.fillText('？？？', W / 2, 100);
+    if (open.has('art2') || done) ctx.drawImage(img, pad, ay, aw, ah);
+    else if (open.has('art1')) drawPixel(img, 0, 0, img.naturalWidth, img.naturalHeight, pad, ay, aw, ah, 9);
+    else drawMask(pad, ay, aw, ah, 'イラスト');
+    ctx.fillStyle = 'rgba(241,236,226,.45)'; ctx.font = '400 22px "Zen Kaku Gothic New",sans-serif';
+    ctx.fillText('この枠のカードは文字情報をヒント欄に表示します', W / 2, ay + ah + 60);
+  }
+}
+
+/* ===== 進行 ===== */
+function avail(){ return HINTS.filter(h => hintAvailable(h.id, game.m)); }
+function score(){ return Math.max(0, avail().length + 1 - game.open.size - game.miss); }
+
+function drawUI(){
+  const box = $('hints');
+  if (!game) { box.innerHTML = ''; $('log').innerHTML = ''; $('score').textContent = ''; return; }
+  box.innerHTML = avail().map(h => `<button data-h="${h.id}" class="${game.open.has(h.id) ? 'on' : ''}" ${game.open.has(h.id) || game.done ? 'disabled' : ''}>${esc(h.label)}<small>${game.open.has(h.id) ? '公開済み' : '−1点'}</small></button>`).join('');
+  $('log').innerHTML = game.order.map(id => {
+    const h = HINTS.find(x => x.id === id);
+    return `<div class="hint"><b>${esc(h.label)}</b>${hintBody(id, game.m)}</div>`;
+  }).join('');
+  $('score').textContent = game.done ? '' : `いま正解すると ${score()} 点`;
+  $('bNext').disabled = $('bGive').disabled = $('bAns').disabled = game.done;
+  render();
+}
+
+function openHint(id){
+  if (!game || game.done || game.open.has(id)) return;
+  if (id === 'art2') game.open.add('art1');
+  game.open.add(id);
+  if (!game.order.includes(id)) game.order.push(id);
+  drawUI();
+}
+function nextHint(){
+  const h = avail().find(h => !game.open.has(h.id));
+  if (h) openHint(h.id);
+}
+
+function finish(ok){
+  game.done = true;
+  const pts = ok ? score() : 0;
+  stats.q++; if (ok) { stats.ok++; stats.pt += pts; }
+  const label = game.m.ja?.name ? `${game.m.name}（${game.m.ja.name}）` : game.m.name;
+  stats.hist.unshift({name:label, ok, pts, hints:game.open.size, pickName:game.pickName});
+  stats.hist = stats.hist.slice(0, 30);
+  const r = $('result');
+  r.className = ok ? 'ok' : 'ng';
+  r.innerHTML = `${ok ? `正解です！ ${pts}点` : '正解は…'}<br>${esc(label)}<br><a href="${esc(game.m.uri)}" target="_blank" rel="noopener">Scryfallで見る</a>`;
+  $('sQ').textContent = stats.q; $('sOk').textContent = stats.ok; $('sPt').textContent = stats.pt;
+  $('hist').innerHTML = stats.hist.map(h => `<li>${h.ok ? '○' : '×'} <span>${esc(h.name)}</span> — ヒント${h.hints}個${h.ok ? `・${h.pts}点` : ''}</li>`).join('');
+  try { localStorage.setItem('mtgGuessStats', JSON.stringify(stats)); } catch(e) {}
+  drawUI();
+}
+
+function answer(ev){
+  ev.preventDefault();
+  if (!game || game.done) return;
+  const g = norm($('guess').value);
+  if (!g) return;
+  const ok = [game.m.name, ...game.m.faces, game.m.ja?.name, ...(game.m.ja?.faces || [])].filter(Boolean).some(n => norm(n) === g);
+  if (ok) return finish(true);
+  game.miss++;
+  game.wrong.push($('guess').value);
+  $('wrong').textContent = '不正解: ' + game.wrong.join(' / ') + '（−1点）';
+  $('guess').value = '';
+  drawUI();
+}
+
+let busy = false;
+async function newGame(){
+  if (busy) return; busy = true;
+  $('bNew').disabled = true; $('result').className = ''; $('wrong').textContent = ''; $('guess').value = '';
+  $('status').textContent = 'カードを選んでいます…';
+  game = null; drawUI(); drawBlank('読み込み中…');
+  try {
+    let pick, err;
+    for (let i = 0; i < 3; i++) {
+      try { pick = await pickCard(); break; } catch(e) { err = e; if (cfg.src === 'set' || cfg.src === 'query' || /選んで|入力/.test(e.message)) break; }
+    }
+    if (!pick) throw err;
+    $('status').textContent = '日本語名と画像を取得しています…';
+    const ja = await fetchJa(pick.card);
+    const m = buildModel(pick.card, ja);
+    const full = m.mode === 'art' && m.imgCard ? await loadImg(m.imgCard).catch(() => null) : null;
+    img = await loadImg(m.mode === 'card' ? m.imgCard : (m.imgArt || m.imgCard));
+    game = {m, full, pickName:pick.pickName, open:new Set(), order:[], miss:0, wrong:[], done:false};
+    $('src').textContent = '出題元: ' + pick.srcText;
+    $('status').textContent = m.mode === 'card' ? 'このカードの名前は？' : 'このカードの名前は？（特殊な枠のため、イラストと文字ヒントで出題）';
+    drawUI();
+    $('guess').focus({preventScroll:true});
+  } catch(e) {
+    $('status').textContent = 'エラー: ' + e.message;
+    drawBlank('出題できませんでした');
+  } finally { busy = false; $('bNew').disabled = false; }
+}
+
+function saveImage(){
+  if (!game) return;
+  if (tainted) { $('status').textContent = 'この環境では画像の書き出しが許可されませんでした（表示は可能です）'; return; }
+  cv.toBlob(b => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = `mtg-quiz-${game.done ? 'answer' : 'hint' + game.open.size}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, 'image/png');
+}
+
+/* ===== オートコンプリート（英語名） ===== */
+let acT = 0;
+$('guess').addEventListener('input', e => {
+  clearTimeout(acT);
+  const v = e.target.value.trim();
+  if (v.length < 2 || /[^\x00-\x7f]/.test(v)) return;
+  acT = setTimeout(async () => {
+    try { const r = await sf('/cards/autocomplete?q=' + enc(v)); $('ac').innerHTML = r.data.slice(0, 15).map(n => `<option value="${esc(n)}">`).join(''); } catch(e) {}
+  }, 300);
+});
+
+/* ===== 設定UI ===== */
+function showSrc(){
+  document.querySelectorAll('#srcTabs button').forEach(b => b.classList.toggle('on', b.dataset.s === cfg.src));
+  document.querySelectorAll('.opt').forEach(o => o.hidden = o.dataset.o !== cfg.src);
+  if (cfg.src === 'set') loadSets();
+  const n = cfg.src === 'rank' ? rankPool().length : 0;
+  $('rNote').innerHTML = `集計期間 ${esc(RANK_PERIOD)}。対象 ${n} 種類。出典: ` +
+    Object.values(RANK).map(r => `<a href="${r.url}" target="_blank" rel="noopener" style="color:inherit">${r.label}</a>`).join('・');
+}
+let setsLoaded = false;
+async function loadSets(){
+  if (setsLoaded) return; setsLoaded = true;
+  try {
+    const r = await sf('/sets');
+    const ok = ['expansion','core','masters','draft_innovation'];
+    const today = new Date().toISOString().slice(0, 10);
+    const list = r.data.filter(s => ok.includes(s.set_type) && !s.digital && s.released_at <= today && s.card_count > 0);
+    $('sSet').innerHTML = '<option value="">選んでください</option>' + list.map(s => `<option value="${esc(s.code)}">${esc(s.released_at.slice(0, 4))} ${esc(s.name)}（${esc(s.code.toUpperCase())}）</option>`).join('');
+    $('sSet').value = cfg.set || '';
+  } catch(e) { setsLoaded = false; $('sSet').innerHTML = '<option value="">読み込みに失敗しました（再度タブを押してください）</option>'; }
+}
+
+$('rFmt').innerHTML = Object.entries(RANK).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('') + '<option value="all">全フォーマット合算</option>';
+$('rFmt').value = cfg.fmt; $('rSpell').checked = cfg.spell; $('rLand').checked = cfg.land; $('rWeight').checked = cfg.weight;
+$('sR').checked = cfg.r; $('sM').checked = cfg.m; $('qText').value = cfg.q; $('cList').value = cfg.list;
+
+document.querySelectorAll('#srcTabs button').forEach(b => b.addEventListener('click', () => { cfg.src = b.dataset.s; saveCfg(); showSrc(); }));
+const bind = (id, key, prop = 'value') => $(id).addEventListener('change', e => { cfg[key] = e.target[prop]; saveCfg(); showSrc(); });
+bind('rFmt', 'fmt'); bind('rSpell', 'spell', 'checked'); bind('rLand', 'land', 'checked'); bind('rWeight', 'weight', 'checked');
+bind('sSet', 'set'); bind('sR', 'r', 'checked'); bind('sM', 'm', 'checked'); bind('qText', 'q'); bind('cList', 'list');
+
+$('hints').addEventListener('click', e => { const b = e.target.closest('button[data-h]'); if (b) openHint(b.dataset.h); });
+$('bNext').addEventListener('click', nextHint);
+$('bGive').addEventListener('click', () => game && !game.done && finish(false));
+$('bNew').addEventListener('click', newGame);
+$('bSave').addEventListener('click', saveImage);
+$('fGuess').addEventListener('submit', answer);
+
+try {
+  const s = JSON.parse(localStorage.getItem('mtgGuessStats') || 'null');
+  if (s && Array.isArray(s.hist)) {
+    stats = s;
+    $('sQ').textContent = stats.q; $('sOk').textContent = stats.ok; $('sPt').textContent = stats.pt;
+    if (stats.hist.length) $('hist').innerHTML = stats.hist.map(h => `<li>${h.ok ? '○' : '×'} <span>${esc(h.name)}</span> — ヒント${h.hints}個${h.ok ? `・${h.pts}点` : ''}</li>`).join('');
+  }
+} catch(e) {}
+
+showSrc();
+drawBlank('？');
+drawUI();
+}
+</script>
+</body>
+</html>
